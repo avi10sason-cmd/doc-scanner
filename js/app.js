@@ -361,7 +361,7 @@ function commit(p) { // full-resolution render in the background once the user m
   enqueue(async () => { if (!p.dirty || !pages.has(p.id)) return; await renderPage(p); await savePage(p); await saveDoc(docs.find(d => d.id === p.doc) || doc); if (stack.at(-1) === 'doc') drawDoc(); if (stack.at(-1) === 'home') drawHome(); }).catch(fail);
 }
 leave.page = to => { if (to !== 'crop' && to !== 'ink') { prevSeq++; commit(pg); } };
-click('p-back', back); click('p-prev', () => { commit(pg); openPage(pi - 1); }); click('p-next', () => { commit(pg); openPage(pi + 1); });
+click('p-back', back); click('p-save', openExport); // the same sheet as the document's own button click('p-prev', () => { commit(pg); openPage(pi - 1); }); click('p-next', () => { commit(pg); openPage(pi + 1); });
 click('p-undo', () => { const s = undo.pop(); if (!s) return; const old = snap(pg); Object.assign(pg, JSON.parse(s)); pg.dirty = true; drawPage(JSON.parse(old).rot !== pg.rot || JSON.stringify(JSON.parse(old).quad) !== JSON.stringify(pg.quad)); });
 const rotInk = (ink, r) => ink.map(s => s.t === 'sig' ? { ...s, x: (r - s.y - s.w * s.a) / r, y: s.x / r, w: s.w * s.a / r, a: 1 / s.a, lines: s.lines.map(l => l.map(([x, y]) => [(s.a - y) / s.a, x / s.a])) } : { ...s, w: s.w / r, pts: s.pts.map(([x, y]) => [(r - y) / r, x / r]) });
 click('t-rot', () => change(() => { const c = $('p-img'), r = c.height / c.width; pg.ink = rotInk(pg.ink, r); pg.rot = (pg.rot + 1) % 4; }, true));
@@ -569,7 +569,7 @@ click('x-save', async () => {
     if (saver) await saver.save({ filename: f.name, data: f });
     else if (top0) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     else { $('x-state').textContent = 'שמירת קבצים לא זמינה בתצוגה הזו. פתחו את האפליקציה בדפדפן.'; return; }
-    $('x-dlg').close(); toast('הקובץ נשמר');
+    $('x-dlg').close(); toast(top0 ? 'הקובץ נשמר בתיקיית ההורדות' : 'הקובץ נשמר');
   } catch (e) { if (!/declin|cancel|abort/i.test((e.code || '') + e.name)) { console.error(e); $('x-state').textContent = 'השמירה לא הושלמה. אפשר לנסות שוב.'; } }
 });
 click('x-share', () => navigator.share({ files: [out] }).then(() => $('x-dlg').close(), () => {}));

@@ -140,7 +140,7 @@
   <footer class="dock">
     <button class="btn line" id="d-import"><svg><use href="#i-image"/></svg>ייבוא</button>
     <button class="btn line" id="d-scan"><svg><use href="#i-plus"/></svg>סריקה</button>
-    <button class="btn main" id="d-export"><svg><use href="#i-share"/></svg>ייצוא</button>
+    <button class="btn main" id="d-export"><svg><use href="#i-share"/></svg>שמירה</button>
   </footer>
 </section>
 
@@ -151,6 +151,7 @@
     <h2 class="grow" id="p-title"></h2>
     <button class="ic" id="p-undo" aria-label="ביטול פעולה" disabled><svg><use href="#i-undo"/></svg></button>
     <button class="ic" id="p-del" aria-label="מחיקת הדף"><svg><use href="#i-trash"/></svg></button>
+    <button class="btn main sm" id="p-save">שמירה</button>
   </header>
   <div class="stage paper" id="p-stage">
     <canvas id="p-img"></canvas><div class="spin" id="p-spin" hidden></div>
@@ -200,7 +201,7 @@
 </dialog>
 
 <dialog id="x-dlg">
-  <header class="row"><h2 class="grow">ייצוא</h2><button class="ic" id="x-close" aria-label="סגירה"><svg><use href="#i-close"/></svg></button></header>
+  <header class="row"><h2 class="grow">שמירה ושיתוף</h2><button class="ic" id="x-close" aria-label="סגירה"><svg><use href="#i-close"/></svg></button></header>
   <div class="seg" id="x-fmt" role="group" aria-label="סוג קובץ"><button data-v="pdf">PDF</button><button data-v="jpg">תמונות</button><button data-v="txt">טקסט</button></div>
   <div id="x-pdf">
     <label class="opt">גודל דף<select id="x-size"><option value="a4">A4</option><option value="letter">Letter</option><option value="fit">לפי הסריקה</option></select></label>
@@ -209,7 +210,7 @@
   <label class="opt" id="x-orow"><span>PDF שאפשר לחפש בו<small>מזהה את הטקסט בכל הדפים, כמה שניות לדף</small></span><input type="checkbox" id="x-ocr" class="sw"></label>
   <p class="note" id="x-state" role="status"></p>
   <div class="bar" id="x-bar" hidden><i></i></div>
-  <div class="row"><button class="btn line" id="x-share" hidden><svg><use href="#i-share"/></svg>שיתוף</button><button class="btn main grow" id="x-save" disabled>שמירת הקובץ</button></div>
+  <div class="row"><button class="btn line" id="x-share" hidden><svg><use href="#i-share"/></svg>שיתוף</button><button class="btn main grow" id="x-save" disabled>שמירה במכשיר</button></div>
 </dialog>
 
 <dialog id="t-dlg">
