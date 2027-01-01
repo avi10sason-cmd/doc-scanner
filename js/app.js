@@ -6,7 +6,7 @@ const on = (id, ev, fn) => (typeof id === 'string' ? $(id) : id).addEventListene
 const click = (id, fn) => on(id, 'click', fn);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const VERSION = 4;
+const VERSION = 5;
 const SRC_MAX = 4000, OUT_MAX = 2900, PREVIEW = 1500;
 const pref = { get(k, d) { try { return localStorage.getItem('scan.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scan.' + k, v); } catch { /* private mode */ } } };
 const top0 = (() => { try { return window.top === window; } catch { return false; } })();
@@ -66,6 +66,7 @@ const pixels = c => ctx(c).getImageData(0, 0, c.width, c.height);
 const toBlob = (c, q = .9) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('encode')), 'image/jpeg', q));
 const putImg = (c, o) => { c.width = o.width; c.height = o.height; c.getContext('2d').putImageData(new ImageData(o.data, o.width, o.height), 0, 0); return c; };
 async function decode(blob, max = 1e9) {
+  if (blob instanceof HTMLCanvasElement && Math.max(blob.width, blob.height) <= max) return blob;
   let im, w, h;
   try { im = await createImageBitmap(blob, { imageOrientation: 'from-image' }); w = im.width; h = im.height; }
   catch { im = new Image(); im.src = URL.createObjectURL(blob); await im.decode(); w = im.naturalWidth; h = im.naturalHeight; }
@@ -228,10 +229,10 @@ async function startScan(d) {
     if (ask !== camAsk || stack.at(-1) !== 'cam') { s.getTracks().forEach(t => t.stop()); return; }
     $('c-off').hidden = true; const track = s.getVideoTracks()[0], v = $('c-video'); v.srcObject = s; await v.play().catch(() => {});
     const cap = track.getCapabilities ? track.getCapabilities() : {};
-    if (cap.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    if (cap.focusMode?.includes('continuous') && track.getSettings().focusMode !== 'continuous') track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
     $('c-torch').hidden = !cap.torch; $('c-torch').setAttribute('aria-pressed', 'false');
     let ic = null; if ('ImageCapture' in window) try { ic = new ImageCapture(track); } catch { /* video frames are used instead */ }
-    cam = { s, track, ic, quad: null, shown: null, steady: 0, armed: true, lastShot: null, miss: 0 }; hint(''); loop(cam); paint(cam);
+    cam = { s, track, ic, quad: null, shown: null, steady: 0, t: 0, sharp: 0, peak: 0, hist: [], wait: 0, cap, armed: true, lastShot: null, miss: 0 }; pace(cam); hint(''); loop(cam); paint(cam);
   } catch (e) {
     console.warn('camera', e.name); if (e.name === 'NotAllowedError' && !top0) camOff = true; // for this visit only: allowing access reloads the page
     if (ask === camAsk && stack.at(-1) === 'cam') {
@@ -244,7 +245,33 @@ function stopCam() { if (cam) { cam.s.getTracks().forEach(t => t.stop()); cam = 
 leave.cam = stopCam;
 addEventListener('visibilitychange', () => { if (document.hidden && cam) { stopCam(); } else if (!document.hidden && stack.at(-1) === 'cam' && !cam && $('c-off').hidden) { const n = shots, d = camDoc; stack.pop(); startScan(d).then(() => { shots = n; counter(); }); } });
 
-const small = canvas(1, 1);
+// 4K only where the phone keeps up; a stuttering preview also focuses slowly
+function pace(c) {
+  const v = $('c-video'); if (!v.requestVideoFrameCallback) return; let n = 0, t0 = 0;
+  const f = t => { if (cam !== c) return; if (!n++) t0 = t; if (t - t0 < 1800) v.requestVideoFrameCallback(f); else if (n / (t - t0) * 1000 < 13 && Math.max(v.videoWidth, v.videoHeight) > 2600) c.track.applyConstraints({ width: { ideal: 2560 }, height: { ideal: 1440 } }).catch(() => {}); };
+  v.requestVideoFrameCallback(f);
+}
+// tap the page to focus there
+on('c-over', 'click', e => {
+  const c = cam, v = $('c-video'); if (!c || !c.cap.focusMode?.includes('single-shot')) return;
+  const b = v.getBoundingClientRect(), k = Math.min(b.width / v.videoWidth, b.height / v.videoHeight), x = (e.clientX - b.left - (b.width - v.videoWidth * k) / 2) / (v.videoWidth * k), y = (e.clientY - b.top - (b.height - v.videoHeight * k) / 2) / (v.videoHeight * k);
+  if (x < 0 || y < 0 || x > 1 || y > 1) return; c.peak = 0;
+  c.track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }], focusMode: 'single-shot' }] }).catch(() => {});
+  setTimeout(() => { if (cam === c && c.cap.focusMode.includes('continuous')) c.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 2500);
+});
+// fine detail in real camera pixels from three spots on the page: tells a focused frame from a soft one
+const FOCUSED = .4, probe = canvas(600, 200), pctx = probe.getContext('2d', { willReadFrequently: false });
+function sharpness(v, q) {
+  const at = (a, b) => [0, 1].map(i => (q[0][i] * (1 - a) + q[1][i] * a) * (1 - b) + (q[3][i] * (1 - a) + q[2][i] * a) * b);
+  [[.3, .2], [.6, .4], [.45, .7]].forEach((p, i) => { const [x, y] = at(...p); pctx.drawImage(v, clamp(x * v.videoWidth - 100, 0, v.videoWidth - 200), clamp(y * v.videoHeight - 100, 0, v.videoHeight - 200), 200, 200, i * 200, 0, 200, 200); });
+  // fine edges relative to coarse ones, so the number does not depend on what is printed on the page
+  const d = pctx.getImageData(0, 0, 600, 200).data; let fine = 0, wide = 0;
+  for (let y = 2; y < 198; y += 2) for (let t = 0; t < 600; t += 200) for (let x = t + 12; x < t + 188; x++) {
+    const i = (y * 600 + x) * 4 + 1, m = 2 * d[i], f = m - d[i - 12] - d[i + 12], g = m - d[i - 48] - d[i + 48]; fine += f * f; wide += g * g;
+  }
+  return Math.sqrt(fine / (wide + 1));
+}
+const small = canvas(1, 1), sctx = small.getContext('2d', { willReadFrequently: false }); // stays on the GPU: shrinking 4K in software is slow
 async function loop(c) { // detection: as fast as the worker answers
   const v = $('c-video');
   while (cam === c) {
@@ -252,22 +279,23 @@ async function loop(c) { // detection: as fast as the worker answers
     if (v.videoWidth && !shooting) {
       const k = 520 / Math.max(v.videoWidth, v.videoHeight), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
       if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
-      ctx(small).drawImage(v, 0, 0, w, h);
+      sctx.drawImage(v, 0, 0, w, h); const img = sctx.getImageData(0, 0, w, h);
       const prev = c.quad && c.quad.map(p => [p[0] * w, p[1] * h]);
-      try { const r = await live.call('detect', { fast: true, prev, size: 280 }, null, async () => pixels(small)); if (cam === c) track(c, r, w, h); } catch (e) { console.warn(e); await new Promise(r => setTimeout(r, 500)); }
+      try { const r = await live.call('detect', { fast: true, prev, size: 280 }, null, async () => img); if (cam === c) { if (r.quad) { c.sharp = sharpness(v, r.quad.map(p => [p[0] / w, p[1] / h])); c.peak = Math.max(c.peak * .985, c.sharp); const t = performance.now(); c.hist.push([t, c.sharp]); while (c.hist.length > 2 && c.hist[1][0] < t - 600) c.hist.shift(); } track(c, r, w, h); } } catch (e) { console.warn(e); await new Promise(r => setTimeout(r, 500)); }
     }
-    await new Promise(r => setTimeout(r, Math.max(16, 80 - (performance.now() - t))));
+    await new Promise(r => setTimeout(r, Math.max(12, 50 - (performance.now() - t))));
   }
 }
 const gap = (a, b) => a.reduce((s, p, i) => s + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]), 0) / 4;
 function track(c, r, w, h) {
   if (r.quad) {
     const q = r.quad.map(p => [p[0] / w, p[1] / h]), d = c.quad ? gap(q, c.quad) : 1;
-    c.steady = d < .014 && r.score > .55 ? c.steady + 1 : d > .03 ? 0 : Math.max(0, c.steady - 1);
+    const now = performance.now(), dt = Math.min(200, now - c.t); c.t = now; // milliseconds held still, whatever the phone's speed
+    c.steady = d < .02 && r.score > .5 ? c.steady + dt : d > .045 ? 0 : Math.max(0, c.steady - dt / 2);
     c.quad = d < .05 && c.quad ? q.map((p, i) => [p[0] * .6 + c.quad[i][0] * .4, p[1] * .6 + c.quad[i][1] * .4]) : q; c.miss = 0;
     if (!c.armed && c.lastShot && gap(q, c.lastShot) > .09) c.armed = true;
   } else { c.steady = 0; if (++c.miss > 4) { c.quad = null; c.armed = true; } }
-  const a = c.quad ? Math.abs(c.quad.reduce((s, p, i) => { const n = c.quad[(i + 1) % 4]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2 : 0, need = 9;
+  const a = c.quad ? Math.abs(c.quad.reduce((s, p, i) => { const n = c.quad[(i + 1) % 4]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2 : 0, need = 450;
   const side = mode === 'id' ? (idSides.length ? 'צד אחורי: הפכו את התעודה' : 'צד קדמי של התעודה') : '';
   if (r.light < 45) hint('חשוך כאן, כדאי להדליק אור');
   else if (!c.quad) hint(side || 'כוונו את המצלמה אל הדף');
@@ -275,7 +303,11 @@ function track(c, r, w, h) {
   else if (!c.armed) hint(side || 'נסרק. עברו לדף הבא');
   else hint(side || (auto ? 'החזיקו יציב' : 'אפשר לצלם'));
   const go = auto && c.armed && c.quad; $('c-ring').style.strokeDasharray = (go ? Math.min(100, c.steady / need * 100) : 0) + ' 100';
-  if (go && c.steady >= need) shoot();
+  if (!go || c.steady < need) { c.wait = 0; return; }
+  c.wait ||= performance.now(); // still: take the first focused frame, and never hold out for more than two seconds
+  const held = performance.now() - c.wait, settled = held > 500 && c.sharp > c.peak * .9 && c.sharp < c.hist[0][1] * 1.04; // the lens has stopped moving
+  const now = performance.now(), past = c.hist.findLast(x => x[0] < now - 220) || c.hist[0], climbing = c.sharp > past[1] * 1.1 && c.sharp < .8;
+  if ((c.sharp > FOCUSED && !climbing) || settled || held > 1800) shoot(); else if (held > 250) hint('מתמקד');
 }
 function paint(c) { // overlay glides between detections
   if (cam !== c) return; const v = $('c-video'), W = v.videoWidth, H = v.videoHeight;
@@ -291,10 +323,9 @@ async function shoot() {
   if (!cam || shooting) return; shooting = true; const c = cam, q = c.quad, v = $('c-video');
   try {
     $('c-flash').classList.remove('go'); void $('c-flash').offsetWidth; $('c-flash').classList.add('go'); navigator.vibrate?.(30);
-    let blob = null;
-    if (c.ic) blob = await Promise.race([c.ic.takePhoto().catch(() => null), new Promise(r => setTimeout(r, 3500, null))]); // full sensor resolution where supported
-    let same = false;
-    if (!blob || !blob.size) { const f = canvas(v.videoWidth, v.videoHeight); ctx(f).drawImage(v, 0, 0); blob = await toBlob(f, .95); same = true; }
+    // the frame on screen right now; a still photo is requested only when the video is low resolution
+    let blob = canvas(v.videoWidth, v.videoHeight), same = true; ctx(blob).drawImage(v, 0, 0);
+    if (c.ic && v.videoWidth * v.videoHeight < 3.5e6) { const b = await Promise.race([c.ic.takePhoto().catch(() => null), new Promise(r => setTimeout(r, 1500, null))]); if (b && b.size) { blob = b; same = false; } }
     c.armed = false; c.lastShot = q; c.steady = 0;
     if (mode === 'id') { await idShot(blob, same ? q : null); return; }
     if (!camDoc) camDoc = newDoc(); const d = camDoc; shots++; counter();

@@ -1,6 +1,6 @@
 /* Offline support. App files always come fresh from the server when there is a connection;
    the heavy text-recognition files are kept. Bump APP together with the version in app.js. */
-const APP = 'scanner-app-4', KEEP = 'scanner-vendor-1';
+const APP = 'scanner-app-5', KEEP = 'scanner-vendor-1';
 const CORE = ['./', 'index.html', 'app.css', 'js/app.js', 'js/cv.js', 'js/pdf.js', 'sample.jpg', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(APP).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== APP && x !== KEEP).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
