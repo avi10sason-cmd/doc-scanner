@@ -6,6 +6,7 @@ const on = (id, ev, fn) => (typeof id === 'string' ? $(id) : id).addEventListene
 const click = (id, fn) => on(id, 'click', fn);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const VERSION = 4;
 const SRC_MAX = 4000, OUT_MAX = 2900, PREVIEW = 1500;
 const pref = { get(k, d) { try { return localStorage.getItem('scan.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scan.' + k, v); } catch { /* private mode */ } } };
 const top0 = (() => { try { return window.top === window; } catch { return false; } })();
@@ -584,11 +585,16 @@ const relayout = new ResizeObserver(() => { const v = stack.at(-1); if (v === 'c
 for (const i of ['k-stage', 'n-stage', 'p-stage']) relayout.observe($(i));
 
 (async () => {
-  $('h-sort').value = pref.get('sort', 'new');
+  $('h-sort').value = pref.get('sort', 'new'); $('h-ver').textContent = 'גרסה ' + VERSION;
   try { const [d, p, s] = await Promise.all([store.all('docs'), store.all('pages'), store.get('meta', 'sigs')]); pages = new Map(p.map(x => [x.id, x])); docs = d.map(x => ({ ...x, gone: undefined, pages: x.pages.filter(i => pages.has(i)) })); sigs = s?.v || []; } catch (e) { console.warn(e); }
   drawHome(); for (const p of pages.values()) if (p.dirty) commit(p);
   navigator.storage?.persist?.().catch(() => {});
-  if (top0 && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (top0 && 'serviceWorker' in navigator && window.isSecureContext) {
+    const had = !!navigator.serviceWorker.controller; let fresh = false; // a new version is ready: switch only when nothing is being edited
+    const swap = () => { if (fresh && stack.length === 1 && !busy && !document.querySelector('dialog[open]')) location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = had; swap(); });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { addEventListener('visibilitychange', () => { if (!document.hidden) { swap(); r.update().catch(() => {}); } }); }).catch(() => {});
+  }
   if (window.claude?.use) {
     window.claude.use('downloads').then(d => { saver = d; }, () => {});
     window.claude.use('permissions').then(async m => { if (await m?.state?.('camera') === 'unavailable') camOff = true; }).catch(() => {});

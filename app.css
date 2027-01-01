@@ -146,3 +146,4 @@ textarea{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:12
 #c-off{overflow:auto;justify-content:safe center}.view:has(#c-off:not([hidden])) #c-auto{display:none}
 #p-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
 @media(max-width:420px){.tools{gap:0;padding-inline:4px}.tools button{font-size:13px}#v-page .top{gap:0;padding-inline:10px}#v-page .top .btn{margin-inline-start:6px}}
+#h-ver{font-size:14px;font-weight:400;color:var(--soft)}
